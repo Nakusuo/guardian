@@ -8,6 +8,7 @@ Para correrlo tal cual:   python guardian_app.py
 Para convertirlo en .exe: doble clic en construir_exe.bat
 """
 
+from collections import deque
 import json
 import os
 import queue
@@ -59,6 +60,7 @@ def ruta_recurso(nombre):
 
 MOVIMIENTO_MIN = 0.03      # fraccion del cuadro que debe cambiar para contar como "alguien paso"
 MOVIMIENTO_MAX = 0.60      # si cambia mas que esto fue la luz/exposicion, no una persona
+VENTANA_VISTA = "Guardian - vista de camara"
 RES_ANCHO, RES_ALTO = 1280, 720   # mas resolucion = ve caras mas lejanas
 
 
@@ -90,8 +92,9 @@ class DetectorMovimiento:
 class Vigilante(threading.Thread):
     """Hilo que mira la camara y avisa a la interfaz por una cola."""
 
-    def __init__(self, patrones, maximizar, avisos, usar_movimiento=True):
+    def __init__(self, patrones, maximizar, avisos, usar_movimiento=True, vista=None):
         super().__init__(daemon=True)
+        self.vista = vista or threading.Event()   # si esta activo: muestra lo que ve la camara
         self.usar_movimiento = usar_movimiento
         self.patrones = patrones
         self.maximizar = maximizar
@@ -122,8 +125,11 @@ class Vigilante(threading.Thread):
             return
 
         self.aviso("listo")
-        con = sin = 0
+        historial = deque(maxlen=8)    # ultimos cuadros: hubo intruso si/no
+        sin = 0
         alerta = False
+        ventana_vista = False
+        ultimo_info = 0.0
         intervalo = 1.0 / FPS_OBJETIVO
 
         while not self.detener.is_set():
@@ -135,26 +141,53 @@ class Vigilante(threading.Thread):
 
             caras = detector.detectar(frame)
             mov = movimiento.hay_movimiento(frame, caras) if self.usar_movimiento else False
-            if len(caras) >= 2 or mov:
-                con += 1
-                sin = 0
-            else:
-                sin += 1
-                con = 0
+            intruso = len(caras) >= 2 or mov
+            historial.append(intruso)
+            sin = 0 if intruso else sin + 1
 
-            if not alerta and con >= FRAMES_PARA_ALERTA:
-                alerta = True
-                self.aviso("alerta", self._cambiar())
+            # tolera que la cara "parpadee": basta con 4 de los ultimos 8 cuadros
+            if sum(historial) >= 4:
+                resultado = self._cambiar()       # respeta la espera entre cambios
+                if not alerta:
+                    alerta = True
+                    self.aviso("alerta", resultado)
             elif alerta and sin >= FRAMES_PARA_LIMPIAR:
                 alerta = False
                 self.aviso("despejado")
+
+            if time.time() - ultimo_info > 0.5 and not alerta:
+                ultimo_info = time.time()
+                self.aviso("info", f"Vigilando - ve {len(caras)} cara(s)")
+
+            if self.vista.is_set():
+                self._dibujar(frame, caras, mov, alerta)
+                ventana_vista = True
+            elif ventana_vista:
+                cv2.destroyWindow(VENTANA_VISTA)
+                ventana_vista = False
 
             resto = intervalo - (time.time() - t0)
             if resto > 0:
                 time.sleep(resto)
 
+        if ventana_vista:
+            cv2.destroyWindow(VENTANA_VISTA)
         cap.release()
         self.aviso("detenido")
+
+    def _dibujar(self, frame, caras, mov, alerta):
+        img = cv2.resize(frame, (640, 360))
+        k = 640 / frame.shape[1]
+        for i, (x, y, w, h) in enumerate(caras):
+            color = (122, 192, 78) if i == 0 else (76, 87, 228)   # 1ra = tu, resto = intruso
+            cv2.rectangle(img, (int(x * k), int(y * k)), (int((x + w) * k), int((y + h) * k)), color, 2)
+        texto = f"caras: {len(caras)}   movimiento: {'SI' if mov else 'no'}"
+        if alerta:
+            texto += "   ALERTA"
+        cv2.putText(img, texto, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 4)
+        cv2.putText(img, texto, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+        cv2.imshow(VENTANA_VISTA, img)
+        cv2.waitKey(1)
 
     def _cambiar(self):
         if time.time() - self.ultimo_cambio < ESPERA_ENTRE_CAMBIOS:
@@ -179,7 +212,7 @@ class App:
         root.title("Guardian")
         root.configure(bg=COLOR_FONDO)
         root.resizable(False, False)
-        root.geometry("440x360")
+        root.geometry("440x390")
         root.protocol("WM_DELETE_WINDOW", self.cerrar)
         try:
             root.iconbitmap(ruta_recurso("guardian.ico"))
@@ -217,6 +250,15 @@ class App:
         self.movimiento = tk.BooleanVar(value=self.config.get("movimiento", True))
         tk.Checkbutton(caja, text="Tambien avisar si alguien pasa por detras",
                        variable=self.movimiento, bg=COLOR_FONDO, fg=COLOR_SUAVE,
+                       selectcolor=COLOR_FONDO, activebackground=COLOR_FONDO,
+                       activeforeground=COLOR_TEXTO, font=("Segoe UI", 9),
+                       cursor="hand2").pack(anchor="w", pady=(4, 0))
+
+        self.vista = threading.Event()
+        self.ver = tk.BooleanVar(value=False)
+        tk.Checkbutton(caja, text="Ver lo que ve la camara (para probar)",
+                       variable=self.ver, command=self._alternar_vista,
+                       bg=COLOR_FONDO, fg=COLOR_SUAVE,
                        selectcolor=COLOR_FONDO, activebackground=COLOR_FONDO,
                        activeforeground=COLOR_TEXTO, font=("Segoe UI", 9),
                        cursor="hand2").pack(anchor="w", pady=(4, 0))
@@ -260,6 +302,9 @@ class App:
                 titulos[0])
             self.combo.set(preferida)
 
+    def _alternar_vista(self):
+        (self.vista.set if self.ver.get() else self.vista.clear)()
+
     def estado(self, texto, color):
         self.etiqueta.config(text=texto)
         self.punto.itemconfig(self.circulo, fill=color)
@@ -282,7 +327,7 @@ class App:
                            movimiento=self.movimiento.get())
         guardar_config(self.config)
         self.vigilante = Vigilante([elegida], self.maximizar.get(), self.avisos,
-                                 self.movimiento.get())
+                                 self.movimiento.get(), self.vista)
         self.vigilante.start()
         self.boton.config(text="Detener", bg=COLOR_ALERTA, fg="#2b0f0d",
                           activebackground="#f06a60")
@@ -301,10 +346,13 @@ class App:
                 tipo, texto = self.avisos.get_nowait()
                 if tipo == "listo":
                     self.estado("Protegido - vigilando", COLOR_OK)
+                elif tipo == "info":
+                    if self.etiqueta.cget("text").startswith(("Protegido", "Vigilando", "Iniciando")):
+                        self.estado(texto, COLOR_OK)
                 elif tipo == "alerta":
                     self.estado(texto or "Alguien detectado", COLOR_ALERTA)
                 elif tipo == "despejado":
-                    self.estado("Protegido - vigilando", COLOR_OK)
+                    self.estado("Vigilando - despejado", COLOR_OK)
                 elif tipo == "detenido":
                     self.estado("Detenido", COLOR_INACTIVO)
                 elif tipo == "error":

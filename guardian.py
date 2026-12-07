@@ -43,7 +43,7 @@ import ventanas
 
 # ----------------------------------------------------------------- AJUSTES
 
-CONFIANZA = 0.75           # umbral de deteccion (0-1). Mas alto = menos falsos positivos
+CONFIANZA = 0.5            # umbral de deteccion (0-1). Mas alto = menos falsos positivos
 AREA_MINIMA = 0.0006       # ignora caras mas chicas que esto (fraccion del cuadro)
 FRAMES_PARA_ALERTA = 5     # frames seguidos con intruso antes de reaccionar
 FRAMES_PARA_LIMPIAR = 20   # frames seguidos sin intruso antes de considerar despejado
@@ -108,6 +108,14 @@ class DetectorCaras:
         print("[i] Detector: Haar (basico)")
 
     @staticmethod
+    def _misma(a, b):
+        """True si dos cajas son la misma cara (el centro de una cae dentro de la otra)."""
+        ax, ay = a[0] + a[2] / 2, a[1] + a[3] / 2
+        bx, by = b[0] + b[2] / 2, b[1] + b[3] / 2
+        return (b[0] <= ax <= b[0] + b[2] and b[1] <= ay <= b[1] + b[3]) or \
+               (a[0] <= bx <= a[0] + a[2] and a[1] <= by <= a[1] + a[3])
+
+    @staticmethod
     def _descargar(destino):
         print("[i] Descargando el modelo de deteccion (una sola vez, ~230 KB)...")
         try:
@@ -132,6 +140,16 @@ class DetectorCaras:
             _, caras = self.motor.detect(frame)
             if caras is not None:
                 cajas = [tuple(int(v) for v in c[:4]) for c in caras]
+            # camaras oscuras: segunda pasada con la imagen aclarada (CLAHE)
+            if len(cajas) < 2:
+                lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
+                lab[:, :, 0] = cv2.createCLAHE(2.5, (8, 8)).apply(lab[:, :, 0])
+                _, caras2 = self.motor.detect(cv2.cvtColor(lab, cv2.COLOR_LAB2BGR))
+                if caras2 is not None:
+                    for c in caras2:
+                        c = tuple(int(v) for v in c[:4])
+                        if not any(self._misma(c, o) for o in cajas):
+                            cajas.append(c)
         else:
             gris = cv2.equalizeHist(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY))
             detectadas = self.motor.detectMultiScale(

@@ -4,11 +4,21 @@
 
 Todo ocurre **en tu PC**: no graba video, no guarda imágenes y no envía nada a internet.
 
+## ⬇️ Descargar (siempre la última versión)
+
+| | |
+|---|---|
+| **[Instalar_Guardian.exe](https://github.com/Nakusuo/guardian/releases/latest/download/Instalar_Guardian.exe)** | Instalador de un clic: icono, acceso directo y arranque con Windows. Actualiza una instalación previa. |
+| **[Guardian.exe](https://github.com/Nakusuo/guardian/releases/latest/download/Guardian.exe)** | Versión portátil, sin instalar. |
+
+> Windows SmartScreen puede avisar porque el programa no está firmado: *Más información → Ejecutar de todos modos*.
+
 ## ✨ Qué hace
 
 - 👀 **Detecta una segunda cara** frente al monitor con YuNet (red neuronal ligera de OpenCV).
 - 🚶 **Detecta a quien pasa por detrás**, aunque esté de espaldas o de perfil, mediante detección de movimiento que ignora al usuario y los cambios de luz.
 - 🪄 **Cambia de ventana al instante**, incluso desde segundo plano (Windows bloquea `SetForegroundWindow`; Guardian lo esquiva).
+- 🔬 **Vista de cámara para calibrar**: marca lo que ve el programa (tu cara en verde, intrusos en rojo).
 - 🧠 **Se acuerda de tu configuración** y puede arrancar solo con Windows, minimizado.
 - 📦 **Instalador de un clic**, sin necesidad de instalar Python.
 

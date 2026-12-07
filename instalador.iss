@@ -1,6 +1,6 @@
 ﻿[Setup]
 AppName=Guardian
-AppVersion=1.1
+AppVersion=1.2
 AppPublisher=Guardian
 DefaultDirName={localappdata}\Guardian
 DefaultGroupName=Guardian
@@ -54,4 +54,5 @@ begin
   CerrarGuardian();
   Result := True;
 end;
+
 
